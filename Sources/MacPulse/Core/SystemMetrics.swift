@@ -282,6 +282,34 @@ final class SystemMetrics: ObservableObject {
         return result
     }
 
+    /// Drops the file cache with `/usr/sbin/purge`, which needs root. Tries
+    /// passwordless `sudo -n` first (works once /etc/sudoers.d/purge exists),
+    /// then falls back to macOS's admin password prompt. Returns the bytes that
+    /// became free, or nil if the user cancelled. Runs off the sampler queue so a
+    /// waiting prompt never stalls the readout; uses its own `MemoryMonitor` for
+    /// the same reason.
+    func purgeMemory() async -> UInt64? {
+        await Task.detached {
+            func run(_ path: String, _ arguments: [String]) -> Bool {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: path)
+                process.arguments = arguments
+                process.standardOutput = FileHandle.nullDevice
+                process.standardError = FileHandle.nullDevice
+                guard (try? process.run()) != nil else { return false }
+                process.waitUntilExit()
+                return process.terminationStatus == 0
+            }
+            let monitor = MemoryMonitor()
+            let before = monitor.sample().free
+            guard run("/usr/bin/sudo", ["-n", "/usr/sbin/purge"])
+                || run("/usr/bin/osascript", ["-e", "do shell script \"/usr/sbin/purge\" with administrator privileges"])
+            else { return nil }
+            let after = monitor.sample().free
+            return after > before ? after - before : 0
+        }.value
+    }
+
     func signal(pid: Int32, force: Bool) -> QuitResult {
         let result = processMonitor.signal(pid: pid, signalNumber: force ? SIGKILL : SIGTERM)
         if case .succeeded = result {

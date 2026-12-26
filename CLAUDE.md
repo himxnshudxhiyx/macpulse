@@ -141,7 +141,15 @@ that looked off).
 
 Nine panels: Overview, CPU, Memory, Storage, Network, Processes, Open Apps,
 Cleanup, System. Menu bar shows a two-line CPU/RAM readout with SoC temperature
-beside it, plus a popover with headline stats, top apps and the login switch.
+beside it, plus a popover with headline stats, a "Free up memory" section and
+the login switch. That section lists the three heaviest apps by memory, each
+with a quit button (normal quit, so apps can prompt about unsaved work), and a
+"Clear Memory Cache" button that runs `/usr/sbin/purge` (`SystemMetrics.purgeMemory`).
+It tries `sudo -n` first, which is silent when `/etc/sudoers.d/purge` allows
+`<user> ALL=(root) NOPASSWD: /usr/sbin/purge`. Otherwise it falls back to
+`osascript … with administrator privileges` and its password prompt. The "Freed" figure
+is the change in *free* pages. The menu bar RAM readout barely moves after a
+purge, because cached files already count as available there.
 Starts at login via `SMAppService` (registered); a login launch opens menu-bar
 only. Closing the window leaves the app running without a Dock icon. Appearance
 is System / Light / Dark, chosen in the System panel and stored under the

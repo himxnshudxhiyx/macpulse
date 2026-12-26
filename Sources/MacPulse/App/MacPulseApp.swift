@@ -166,6 +166,14 @@ struct MenuBarPanel: View {
     @EnvironmentObject private var metrics: SystemMetrics
     @EnvironmentObject private var loginItem: LoginItem
     @Environment(\.openWindow) private var openWindow
+    @State private var purging = false
+    @State private var purgeResult: String?
+
+    private var memoryHogs: [RunningAppRow] {
+        Array(metrics.apps.filter { $0.bundleIdentifier != Bundle.main.bundleIdentifier }
+            .sorted { $0.memoryBytes > $1.memoryBytes }
+            .prefix(3))
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -196,20 +204,44 @@ struct MenuBarPanel: View {
                     .font(.system(size: 11, weight: .medium)).monospacedDigit()
             }
 
-            if !metrics.apps.isEmpty {
-                Divider()
-                Text("Top apps").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                ForEach(metrics.apps.sorted { $0.cpu > $1.cpu }.prefix(3)) { app in
-                    HStack(spacing: 6) {
-                        if let icon = app.icon {
-                            Image(nsImage: icon).resizable().frame(width: 14, height: 14)
-                        }
-                        Text(app.name).font(.system(size: 11)).lineLimit(1)
-                        Spacer()
-                        Text(String(format: "%.0f%%", app.cpu)).font(.system(size: 11)).monospacedDigit()
+            Divider()
+            Text("Free up memory").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            // Quitting the heaviest app is the only thing that really frees RAM.
+            // A normal quit, so each app can still ask about unsaved work.
+            ForEach(memoryHogs) { app in
+                HStack(spacing: 6) {
+                    if let icon = app.icon {
+                        Image(nsImage: icon).resizable().frame(width: 14, height: 14)
                     }
+                    Text(app.name).font(.system(size: 11)).lineLimit(1)
+                    Spacer()
+                    Text(Fmt.bytes(app.memoryBytes)).font(.system(size: 11)).monospacedDigit()
+                    Button { _ = metrics.quit(pid: app.pid, force: false) } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("Quit \(app.name)")
                 }
             }
+            HStack {
+                Button(purging ? "Clearing…" : "Clear Memory Cache") {
+                    purging = true
+                    purgeResult = nil
+                    Task {
+                        let freed = await metrics.purgeMemory()
+                        purgeResult = freed.map { "Freed \(Fmt.bytes($0))" } ?? "Cancelled"
+                        purging = false
+                    }
+                }
+                .disabled(purging)
+                .help("Runs purge to drop cached files. Asks for your admin password.")
+                Spacer()
+                if let purgeResult {
+                    Text(purgeResult).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            .controlSize(.small)
 
             Divider()
 
